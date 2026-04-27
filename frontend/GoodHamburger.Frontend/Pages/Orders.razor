@@ -1,0 +1,104 @@
+@page "/orders"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Pedidos</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Pedidos</h1>
+    <button class="btn btn-primary" @onclick="NewOrder">Novo pedido</button>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_orders is null)
+{
+    <p>Carregando...</p>
+}
+else if (_orders.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        Nenhum pedido cadastrado ainda.
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Id</th>
+                    <th>Itens</th>
+                    <th class="text-end">Subtotal</th>
+                    <th class="text-end">Desconto</th>
+                    <th class="text-end">Total</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var o in _orders)
+                {
+                    <tr>
+                        <td><code>@o.Id</code></td>
+                        <td>
+                            @string.Join(", ", o.Items.Select(i => i.Name))
+                        </td>
+                        <td class="text-end">@o.Subtotal.ToString("C")</td>
+                        <td class="text-end">@($"{o.DiscountPercentage:P0} ({o.DiscountAmount.ToString("C")})")</td>
+                        <td class="text-end fw-semibold">@o.Total.ToString("C")</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-secondary me-2" @onclick="() => View(o.Id)">Ver</button>
+                            <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => Edit(o.Id)">Editar</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(o.Id)">Excluir</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<OrderDto>? _orders;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _orders = await Api.ListOrdersAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void NewOrder() => Nav.NavigateTo("/orders/new");
+    private void View(Guid id) => Nav.NavigateTo($"/orders/{id}");
+    private void Edit(Guid id) => Nav.NavigateTo($"/orders/{id}/edit");
+
+    private async Task Delete(Guid id)
+    {
+        _error = null;
+        var err = await Api.DeleteOrderAsync(id);
+        if (err is not null)
+        {
+            _error = err;
+            return;
+        }
+        await LoadAsync();
+    }
+}
+

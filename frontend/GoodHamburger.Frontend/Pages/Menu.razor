@@ -1,0 +1,71 @@
+@page "/menu"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+
+<PageTitle>Cardápio</PageTitle>
+
+<h1>Cardápio</h1>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_items is null)
+{
+    <p>Carregando...</p>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var group in _items.GroupBy(i => i.Type))
+        {
+            <div class="col-12 col-lg-4">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title">@TitleFor(group.Key)</h5>
+                        <ul class="list-group list-group-flush">
+                            @foreach (var item in group.OrderBy(i => i.Price))
+                            {
+                                <li class="list-group-item d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <div class="fw-semibold">@item.Name</div>
+                                        <div class="text-body-secondary small">Código: <code>@item.Code</code></div>
+                                    </div>
+                                    <span class="badge text-bg-primary">@item.Price.ToString("C")</span>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private IReadOnlyList<MenuItem>? _items;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = await Api.GetMenuAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string TitleFor(MenuItemType type) => type switch
+    {
+        MenuItemType.Sandwich => "Sanduíches",
+        MenuItemType.Side => "Acompanhamentos",
+        MenuItemType.Drink => "Bebidas",
+        _ => "Itens"
+    };
+}
+

@@ -1,0 +1,185 @@
+@page "/admin/discount-rules"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+
+<PageTitle>Admin - Regras de desconto</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Admin - Regras de desconto</h1>
+    <button class="btn btn-primary" @onclick="NewRule">Nova regra</button>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_rules is null)
+{
+    <p>Carregando...</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Requisitos</th>
+                    <th class="text-end">Percentual</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in _rules)
+                {
+                    <tr>
+                        <td>@Describe(r)</td>
+                        <td class="text-end">@($"{r.Percentage:P0}")</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => Edit(r)">Editar</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(r.Id)">Excluir</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (_editing)
+{
+    <div class="card mt-3">
+        <div class="card-body">
+            <h5 class="card-title">@(_isNew ? "Nova regra" : "Editar regra")</h5>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="reqSandwich" @bind="_requiresSandwich" />
+                        <label class="form-check-label" for="reqSandwich">Exige sanduíche</label>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="reqSide" @bind="_requiresSide" />
+                        <label class="form-check-label" for="reqSide">Exige batata</label>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="reqDrink" @bind="_requiresDrink" />
+                        <label class="form-check-label" for="reqDrink">Exige refrigerante</label>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Percentual (ex.: 20)</label>
+                    <input class="form-control" type="number" step="1" @bind="_percentageUi" />
+                    <div class="form-text">O backend salva como decimal entre 0 e 1 (ex.: 0.20).</div>
+                </div>
+            </div>
+
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Salvando..." : "Salvar")</button>
+                <button class="btn btn-outline-secondary" @onclick="Cancel" disabled="@_saving">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<DiscountRule>? _rules;
+    private string? _error;
+
+    private bool _editing;
+    private bool _isNew;
+    private bool _saving;
+    private Guid _editingId;
+
+    private bool _requiresSandwich = true;
+    private bool _requiresSide;
+    private bool _requiresDrink;
+    private int _percentageUi = 20;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _rules = await Api.ListDiscountRulesAsync();
+    }
+
+    private void NewRule()
+    {
+        _editing = true;
+        _isNew = true;
+        _editingId = Guid.Empty;
+        _requiresSandwich = true;
+        _requiresSide = false;
+        _requiresDrink = false;
+        _percentageUi = 10;
+    }
+
+    private void Edit(DiscountRule rule)
+    {
+        _editing = true;
+        _isNew = false;
+        _editingId = rule.Id;
+        _requiresSandwich = rule.RequiresSandwich;
+        _requiresSide = rule.RequiresSide;
+        _requiresDrink = rule.RequiresDrink;
+        _percentageUi = (int)Math.Round(rule.Percentage * 100, 0);
+    }
+
+    private async Task Save()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var req = new UpsertDiscountRuleRequest(
+                _requiresSandwich,
+                _requiresSide,
+                _requiresDrink,
+                PercentageDecimal()
+            );
+
+            (DiscountRule? rule, string? err) result =
+                _isNew
+                    ? await Api.CreateDiscountRuleAsync(req)
+                    : await Api.UpdateDiscountRuleAsync(_editingId, req);
+
+            if (result.err is not null) { _error = result.err; return; }
+
+            _editing = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private decimal PercentageDecimal() => Math.Round(_percentageUi / 100m, 2, MidpointRounding.AwayFromZero);
+
+    private void Cancel() => _editing = false;
+
+    private async Task Delete(Guid id)
+    {
+        _error = null;
+        var err = await Api.DeleteDiscountRuleAsync(id);
+        if (err is not null) { _error = err; return; }
+        await LoadAsync();
+    }
+
+    private static string Describe(DiscountRule r)
+    {
+        var parts = new List<string>();
+        if (r.RequiresSandwich) parts.Add("Sanduíche");
+        if (r.RequiresSide) parts.Add("Batata");
+        if (r.RequiresDrink) parts.Add("Refrigerante");
+        return parts.Count == 0 ? "(nenhum)" : string.Join(" + ", parts);
+    }
+}
+

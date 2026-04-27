@@ -1,0 +1,197 @@
+@page "/orders/new"
+@page "/orders/{Id:guid}/edit"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>@(_isEdit ? "Editar pedido" : "Novo pedido")</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">@(_isEdit ? "Editar pedido" : "Novo pedido")</h1>
+    <button class="btn btn-outline-secondary" @onclick="Back">Voltar</button>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_menu is null)
+{
+    <p>Carregando...</p>
+}
+else
+{
+    <div class="row g-3">
+        <div class="col-12 col-lg-7">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Selecione os itens</h5>
+
+                    <div class="mb-3">
+                        <label class="form-label">Sanduíche (obrigatório)</label>
+                        <select class="form-select" @bind="_sandwichCode">
+                            <option value="">-- selecione --</option>
+                            @foreach (var item in _menu.Where(i => i.Type == MenuItemType.Sandwich).OrderBy(i => i.Price))
+                            {
+                                <option value="@item.Code">@item.Name (@item.Price.ToString("C"))</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Batata (opcional)</label>
+                        <select class="form-select" @bind="_sideCode">
+                            <option value="">-- nenhum --</option>
+                            @foreach (var item in _menu.Where(i => i.Type == MenuItemType.Side).OrderBy(i => i.Price))
+                            {
+                                <option value="@item.Code">@item.Name (@item.Price.ToString("C"))</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Refrigerante (opcional)</label>
+                        <select class="form-select" @bind="_drinkCode">
+                            <option value="">-- nenhum --</option>
+                            @foreach (var item in _menu.Where(i => i.Type == MenuItemType.Drink).OrderBy(i => i.Price))
+                            {
+                                <option value="@item.Code">@item.Name (@item.Price.ToString("C"))</option>
+                            }
+                        </select>
+                    </div>
+
+                    <button class="btn btn-primary" @onclick="Save" disabled="@_saving">
+                        @(_saving ? "Salvando..." : (_isEdit ? "Salvar alterações" : "Criar pedido"))
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12 col-lg-5">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">Resumo</h5>
+
+                    <ul>
+                        @foreach (var line in SummaryLines())
+                        {
+                            <li>@line</li>
+                        }
+                    </ul>
+
+                    @if (_preview is not null)
+                    {
+                        <hr />
+                        <div><span class="text-body-secondary">Subtotal:</span> <span class="fw-semibold">@_preview.Subtotal.ToString("C")</span></div>
+                        <div><span class="text-body-secondary">Desconto:</span> <span class="fw-semibold">@($"{_preview.DiscountPercentage:P0} ({_preview.DiscountAmount.ToString("C")})")</span></div>
+                        <div><span class="text-body-secondary">Total:</span> <span class="fw-semibold">@_preview.Total.ToString("C")</span></div>
+                    }
+                    else
+                    {
+                        <div class="text-body-secondary small">
+                            Selecione pelo menos o sanduíche para ver os valores.
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+
+    private bool _isEdit => Id.HasValue;
+    private IReadOnlyList<MenuItem>? _menu;
+    private OrderDto? _preview;
+    private string? _error;
+    private bool _saving;
+
+    private string _sandwichCode = "";
+    private string _sideCode = "";
+    private string _drinkCode = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _menu = await Api.GetMenuAsync();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_isEdit) return;
+
+        _error = null;
+        var existing = await Api.GetOrderAsync(Id!.Value);
+        if (existing is null)
+        {
+            _error = "Pedido não encontrado.";
+            return;
+        }
+
+        _sandwichCode = existing.Items.FirstOrDefault(i => i.Type == MenuItemType.Sandwich)?.Code ?? "";
+        _sideCode = existing.Items.FirstOrDefault(i => i.Type == MenuItemType.Side)?.Code ?? "";
+        _drinkCode = existing.Items.FirstOrDefault(i => i.Type == MenuItemType.Drink)?.Code ?? "";
+
+        _preview = existing;
+    }
+
+    private IEnumerable<string> SummaryLines()
+    {
+        if (_menu is null) yield break;
+
+        var selected = SelectedCodes();
+        if (selected.Count == 0) yield return "Nenhum item selecionado.";
+
+        foreach (var code in selected)
+        {
+            var item = _menu.FirstOrDefault(i => i.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+            yield return item is null ? code : $"{item.Name} — {item.Price.ToString("C")}";
+        }
+    }
+
+    private List<string> SelectedCodes()
+    {
+        var list = new List<string>();
+        if (!string.IsNullOrWhiteSpace(_sandwichCode)) list.Add(_sandwichCode);
+        if (!string.IsNullOrWhiteSpace(_sideCode)) list.Add(_sideCode);
+        if (!string.IsNullOrWhiteSpace(_drinkCode)) list.Add(_drinkCode);
+        return list;
+    }
+
+    private async Task Save()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var items = SelectedCodes();
+            if (!_isEdit)
+            {
+                var (order, err) = await Api.CreateOrderAsync(new CreateOrderRequest(items));
+                if (err is not null) { _error = err; return; }
+                _preview = order;
+                Nav.NavigateTo("/orders");
+            }
+            else
+            {
+                var (order, err) = await Api.UpdateOrderAsync(Id!.Value, new UpdateOrderRequest(items));
+                if (err is not null) { _error = err; return; }
+                _preview = order;
+                Nav.NavigateTo($"/orders/{Id}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Back() => Nav.NavigateTo("/orders");
+}
+

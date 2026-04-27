@@ -1,0 +1,163 @@
+@page "/admin/menu"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+
+<PageTitle>Admin - Cardápio</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Admin - Cardápio</h1>
+    <button class="btn btn-primary" @onclick="NewItem">Novo item</button>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_items is null)
+{
+    <p>Carregando...</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Nome</th>
+                    <th>Tipo</th>
+                    <th class="text-end">Preço</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var i in _items)
+                {
+                    <tr>
+                        <td><code>@i.Code</code></td>
+                        <td>@i.Name</td>
+                        <td>@i.Type</td>
+                        <td class="text-end">@i.Price.ToString("C")</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-primary me-2" @onclick="() => Edit(i)">Editar</button>
+                            <button class="btn btn-sm btn-outline-danger" @onclick="() => Delete(i.Code)">Excluir</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@if (_editing)
+{
+    <div class="card mt-3">
+        <div class="card-body">
+            <h5 class="card-title">@(_isNew ? "Novo item" : "Editar item")</h5>
+
+            <div class="row g-3">
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Código</label>
+                    <input class="form-control" @bind="_code" disabled="@(!_isNew)" />
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Tipo</label>
+                    <select class="form-select" @bind="_type">
+                        <option value="@MenuItemType.Sandwich">Sanduíche</option>
+                        <option value="@MenuItemType.Side">Batata</option>
+                        <option value="@MenuItemType.Drink">Refrigerante</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label">Preço</label>
+                    <input class="form-control" type="number" step="0.01" @bind="_price" />
+                </div>
+
+                <div class="col-12">
+                    <label class="form-label">Nome</label>
+                    <input class="form-control" @bind="_name" />
+                </div>
+            </div>
+
+            <div class="mt-3 d-flex gap-2">
+                <button class="btn btn-primary" @onclick="Save" disabled="@_saving">@(_saving ? "Salvando..." : "Salvar")</button>
+                <button class="btn btn-outline-secondary" @onclick="Cancel" disabled="@_saving">Cancelar</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<MenuItem>? _items;
+    private string? _error;
+
+    private bool _editing;
+    private bool _isNew;
+    private bool _saving;
+
+    private string _code = "";
+    private string _name = "";
+    private MenuItemType _type = MenuItemType.Sandwich;
+    private decimal _price = 0m;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        _items = await Api.GetMenuAsync();
+    }
+
+    private void NewItem()
+    {
+        _editing = true;
+        _isNew = true;
+        _code = "";
+        _name = "";
+        _type = MenuItemType.Sandwich;
+        _price = 0m;
+    }
+
+    private void Edit(MenuItem item)
+    {
+        _editing = true;
+        _isNew = false;
+        _code = item.Code;
+        _name = item.Name;
+        _type = item.Type;
+        _price = item.Price;
+    }
+
+    private async Task Save()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            var code = (_code ?? "").Trim();
+            var req = new UpsertMenuItemRequest(code, (_name ?? "").Trim(), _type, _price);
+            var (_, err) = await Api.UpsertMenuItemAsync(code, req);
+            if (err is not null) { _error = err; return; }
+
+            _editing = false;
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Cancel() => _editing = false;
+
+    private async Task Delete(string code)
+    {
+        _error = null;
+        var err = await Api.DeleteMenuItemAsync(code);
+        if (err is not null) { _error = err; return; }
+        await LoadAsync();
+    }
+}
+

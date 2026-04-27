@@ -1,0 +1,92 @@
+@page "/orders/{Id:guid}"
+@using GoodHamburger.Frontend.Models
+@using GoodHamburger.Frontend.Services
+@inject ApiClient Api
+@inject NavigationManager Nav
+
+<PageTitle>Pedido</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="mb-0">Pedido</h1>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" @onclick="Back">Voltar</button>
+        <button class="btn btn-outline-primary" @onclick="Edit">Editar</button>
+        <button class="btn btn-outline-danger" @onclick="Delete">Excluir</button>
+    </div>
+</div>
+
+@if (_error is not null)
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (_order is null)
+{
+    <p>Carregando...</p>
+}
+else
+{
+    <div class="card">
+        <div class="card-body">
+            <div class="mb-2">
+                <span class="text-body-secondary">Id:</span> <code>@_order.Id</code>
+            </div>
+            <div class="mb-3">
+                <span class="text-body-secondary">Criado em:</span> @_order.CreatedAt.ToLocalTime().ToString("g")<br />
+                <span class="text-body-secondary">Atualizado em:</span> @_order.UpdatedAt.ToLocalTime().ToString("g")
+            </div>
+
+            <h5>Itens</h5>
+            <ul>
+                @foreach (var i in _order.Items)
+                {
+                    <li>@i.Name (<code>@i.Code</code>) — @i.Price.ToString("C")</li>
+                }
+            </ul>
+
+            <hr />
+
+            <div class="row">
+                <div class="col-12 col-md-4"><span class="text-body-secondary">Subtotal:</span> <span class="fw-semibold">@_order.Subtotal.ToString("C")</span></div>
+                <div class="col-12 col-md-4"><span class="text-body-secondary">Desconto:</span> <span class="fw-semibold">@($"{_order.DiscountPercentage:P0} ({_order.DiscountAmount.ToString("C")})")</span></div>
+                <div class="col-12 col-md-4"><span class="text-body-secondary">Total:</span> <span class="fw-semibold">@_order.Total.ToString("C")</span></div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    private OrderDto? _order;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        try
+        {
+            _order = await Api.GetOrderAsync(Id);
+            if (_order is null) _error = "Pedido não encontrado.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void Back() => Nav.NavigateTo("/orders");
+    private void Edit() => Nav.NavigateTo($"/orders/{Id}/edit");
+
+    private async Task Delete()
+    {
+        _error = null;
+        var err = await Api.DeleteOrderAsync(Id);
+        if (err is not null)
+        {
+            _error = err;
+            return;
+        }
+        Nav.NavigateTo("/orders");
+    }
+}
+
